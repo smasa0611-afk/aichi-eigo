@@ -33,11 +33,51 @@ const ENCOURAGEMENT_QUOTES = [
   { text: "今日やった分は、確実に残る。", author: "英語 of GOD" },
   { text: "覚えた数＝武器の数。", author: "英語 of GOD" },
   { text: "単語帳、開け。それだけ。", author: "英語 of GOD" },
-  { text: "正直、直前が一番伸びた。", author: "志望校合格の先輩" },
-  { text: "不安は消えない。慣れるだけ。", author: "志望校合格の先輩" },
-  { text: "本番、思ったより普通。", author: "志望校合格の先輩" },
-  { text: "やり切った感覚は残る。", author: "志望校合格の先輩" },
-  { text: "直前の行動が、そのまま出る。", author: "志望校合格の先輩" },
+  { text: "正直、直前が一番伸びた。", author: "合格した先輩" },
+  { text: "不安は消えない。慣れるだけ。", author: "合格した先輩" },
+  { text: "本番、思ったより普通。", author: "合格した先輩" },
+  { text: "やり切った感覚は残る。", author: "合格した先輩" },
+  { text: "直前の行動が、そのまま出る。", author: "合格した先輩" },
+  { text: "1点の重みを知る者が勝つ。", author: "英語の神" },
+  { text: "昨日より今日、1ミリの成長。", author: "英語の神" },
+  { text: "ペンを動かした分だけ、道は開く。", author: "英語の神" },
+  { text: "限界は自分が決めているだけ。", author: "英語の神" },
+  { text: "「できない」を「できた」に変える快感。", author: "英語の神" },
+  { text: "試験会場には努力も一緒に連れていけ。", author: "合格した先輩" },
+  { text: "リスニングは耳じゃなく心で聴け。", author: "合格した先輩" },
+  { text: "長文は物語だ。楽しんだもん勝ち。", author: "合格した先輩" },
+  { text: "前日の夜は、自分を信じて寝るだけ。", author: "合格した先輩" },
+  { text: "一問一問、丁寧に仕留める。", author: "合格した先輩" },
+  { text: "休息も、戦略の一部だ。", author: "英語の神" },
+  { text: "朝の10分は、夜の1時間に匹敵する。", author: "英語の神" },
+  { text: "ミスは宝の山。次は間違えない。", author: "英語の神" },
+  { text: "苦しいのは、登っている証拠。", author: "英語の神" },
+  { text: "未来の自分が、今の君に感謝する。", author: "英語の神" },
+  { text: "文法はパズル。型を覚えれば勝ち。", author: "合格した先輩" },
+  { text: "英作文は、知っている表現の組み合わせ。", author: "合格した先輩" },
+  { text: "分からない単語は推測する力も大事。", author: "合格した先輩" },
+  { text: "見直しは、自分への最後のご褒美。", author: "合格した先輩" },
+  { text: "ケアレスミスは実力のうち。甘く見るな。", author: "合格した先輩" },
+  { text: "夢を語るな、結果で示せ。", author: "英語の神" },
+  { text: "努力の基準値を上げろ。", author: "英語の神" },
+  { text: "逃げ道を作るな。正面からぶつかれ。", author: "英語の神" },
+  { text: "言い訳を探す暇があるなら、単語帳を見ろ。", author: "英語の神" },
+  { text: "勝利の女神は、細部に宿る。", author: "英語の神" },
+  { text: "偏差値より、昨日の自分を超えたか。", author: "合格した先輩" },
+  { text: "塾の帰り道、覚えた単語を復唱した。", author: "合格した先輩" },
+  { text: "トイレの壁は、最強の暗記場所。", author: "合格した先輩" },
+  { text: "友達と問題を出し合うのが、一番効いた。", author: "合格した先輩" },
+  { text: "模試の結果で泣くより、本番で笑え。", author: "合格した先輩" },
+  { text: "才能じゃない、圧倒的な量だ。", author: "英語の神" },
+  { text: "質を求めるなら、まず量をこなせ。", author: "英語の神" },
+  { text: "1語の差が、合否の境界線。", author: "英語の神" },
+  { text: "自信は、練習量からしか生まれない。", author: "英語の神" },
+  { text: "止まらなければ、必ず辿り着く。", author: "英語の神" },
+  { text: "最後は「絶対に受かる」という気合。", author: "合格した先輩" },
+  { text: "名前の書き忘れ、それだけは絶対ダメ。", author: "合格した先輩" },
+  { text: "会場の椅子は、意外と冷たいから注意。", author: "合格した先輩" },
+  { text: "落ち着け。きみなら、できる。", author: "合格した先輩" },
+  { text: "終わったら、美味しいもの食べようぜ。", author: "合格した先輩" },
 ];
 
 const useSoundSystem = () => {
@@ -83,11 +123,20 @@ const useSoundSystem = () => {
     } catch (e) {}
   };
 
+  const stopBgm = () => {
+    if (bgmNode.current) {
+      try {
+        bgmNode.current.stop();
+      } catch (e) {}
+      bgmNode.current = null;
+    }
+    setIsBgmPlaying(false);
+  };
+
   const toggleBgm = async () => {
     const ctx = await initContext();
     if (isBgmPlaying) {
-      bgmNode.current?.stop();
-      setIsBgmPlaying(false);
+      stopBgm();
     } else {
       try {
         const response = await fetch(customBgmPath);
@@ -119,7 +168,7 @@ const useSoundSystem = () => {
     }
   };
 
-  return { playSE, initContext, isBgmPlaying, toggleBgm };
+  return { playSE, initContext, isBgmPlaying, toggleBgm, stopBgm };
 };
 
 const MasteryStars: React.FC<{ level: number }> = ({ level }) => {
@@ -157,11 +206,18 @@ const App: React.FC = () => {
   const [learnTab, setLearnTab] = useState<'STAGE' | 'YEAR' | 'THEME'>('STAGE');
   const [filterYear, setFilterYear] = useState<string | null>(null);
   const [filterTheme, setFilterTheme] = useState<string | null>(null);
+  
+  // 名言用のステートを追加
+  const [currentQuote, setCurrentQuote] = useState(ENCOURAGEMENT_QUOTES[0]);
 
-  const { playSE, initContext, isBgmPlaying, toggleBgm } = useSoundSystem();
+  const { playSE, initContext, isBgmPlaying, toggleBgm, stopBgm } = useSoundSystem();
 
-  const currentQuote = useMemo(() => {
-    return ENCOURAGEMENT_QUOTES[Math.floor(Math.random() * ENCOURAGEMENT_QUOTES.length)];
+  // ページがHOMEに切り替わるたびに名言をランダム更新
+  useEffect(() => {
+    if (currentPage === 'HOME') {
+      const randomIndex = Math.floor(Math.random() * ENCOURAGEMENT_QUOTES.length);
+      setCurrentQuote(ENCOURAGEMENT_QUOTES[randomIndex]);
+    }
   }, [currentPage]);
 
   const weakWords = useMemo(() => {
@@ -310,42 +366,46 @@ const App: React.FC = () => {
       case 'HOME':
         const equipped = REWARDS.find(r => r.id === user.equippedRewardId);
         return (
-          <div className="p-4 pt-6 space-y-4 page-enter pb-28 flex flex-col items-center">
+          <div className="p-4 pt-4 space-y-4 page-enter pb-28 flex flex-col items-center">
             <div className="w-full max-w-sm px-2">
               {daysToExam !== null ? (
-                <div className="bg-red-600 text-white px-5 py-3 rounded-2xl shadow-xl flex items-center justify-between border-b-4 border-red-800">
-                  <span className="text-[9px] font-black uppercase tracking-widest opacity-80">Final Exam</span>
-                  <div className="flex items-baseline gap-1.5">
-                    <span className="text-[10px] font-black">あと</span>
-                    <span className="text-3xl font-black italic">
-                      {daysToExam === 0 ? "当日" : daysToExam < 0 ? "終了" : `${daysToExam}日`}
+                <div className="bg-red-600 text-white px-6 py-6 rounded-[2.5rem] shadow-[0_20px_50px_rgba(220,38,38,0.3)] flex flex-col items-center border-b-8 border-red-800 relative overflow-hidden group">
+                  <div className="absolute top-0 left-0 w-full h-1 bg-white/20"></div>
+                  <span className="text-[11px] font-black uppercase tracking-[0.3em] opacity-80 mb-1">FINAL EXAM COUNTDOWN</span>
+                  <div className="flex items-center gap-3">
+                    <span className="text-sm font-black text-red-100 italic">あと</span>
+                    <span className="text-7xl font-black italic tracking-tighter drop-shadow-lg scale-110">
+                      {daysToExam === 0 ? "当日" : daysToExam < 0 ? "終了" : daysToExam}
                     </span>
+                    <span className="text-2xl font-black text-red-100 italic">日</span>
                   </div>
                 </div>
               ) : (
-                <button onClick={() => navTo('REVIEW')} className="w-full bg-zinc-100 text-zinc-400 py-3 rounded-2xl text-[9px] font-black border-2 border-dashed border-zinc-200 uppercase tracking-tighter">
+                <button onClick={() => navTo('REVIEW')} className="w-full bg-white text-zinc-400 py-4 rounded-3xl text-[10px] font-black border-4 border-dashed border-zinc-200 uppercase tracking-widest hover:border-red-300 transition-colors">
                   分析画面から入試日を設定してください 🔥
                 </button>
               )}
             </div>
 
-            <div className="w-40 h-40 bg-white border-4 border-zinc-800 rounded-3xl shadow-xl flex items-center justify-center text-6xl relative overflow-hidden">
+            <div className="w-44 h-44 bg-white border-4 border-zinc-800 rounded-[3rem] shadow-2xl flex items-center justify-center text-7xl relative overflow-hidden mt-2">
                <div className="absolute inset-0 opacity-10 bg-[url('https://www.transparenttextures.com/patterns/notebook.png')]"></div>
-               {equipped ? equipped.emoji : '📖'}
+               <div className="animate-bounce-slow">
+                 {equipped ? equipped.emoji : '📖'}
+               </div>
             </div>
 
-            <div className="bg-zinc-800 p-5 rounded-[2rem] shadow-2xl max-w-[340px] w-full text-center relative mx-4">
+            <div className="bg-zinc-800 p-6 rounded-[2.5rem] shadow-2xl max-w-[340px] w-full text-center relative mx-4">
                <div className="absolute -top-2 left-1/2 -translate-x-1/2 w-4 h-4 bg-zinc-800 rotate-45"></div>
-               <p className="text-white font-black text-[15px] italic leading-snug">「{currentQuote.text}」</p>
-               <p className="text-zinc-500 text-[8px] mt-2 font-black uppercase tracking-widest">— {currentQuote.author}</p>
+               <p className="text-white font-black text-[17px] italic leading-relaxed">「{currentQuote.text}」</p>
+               <p className="text-zinc-500 text-[9px] mt-3 font-black uppercase tracking-widest">— {currentQuote.author}</p>
             </div>
 
             <div className="grid grid-cols-2 gap-4 w-full max-w-sm px-4">
-               <button onClick={() => navTo('LEARN')} className="bg-white p-4 rounded-3xl shadow-lg border-b-8 border-zinc-200 flex flex-col items-center gap-2 active:translate-y-1 active:border-b-0 transition-all">
-                 <span className="text-3xl">📓</span><span className="text-[10px] font-black text-zinc-800 uppercase tracking-widest">Training</span>
+               <button onClick={() => navTo('LEARN')} className="bg-white p-5 rounded-[2rem] shadow-xl border-b-8 border-zinc-200 flex flex-col items-center gap-2 active:translate-y-1 active:border-b-0 transition-all hover:bg-zinc-50">
+                 <span className="text-4xl">📓</span><span className="text-[11px] font-black text-zinc-800 uppercase tracking-widest">Training</span>
                </button>
-               <button onClick={() => navTo('SHOP')} className="bg-white p-4 rounded-3xl shadow-lg border-b-8 border-zinc-200 flex flex-col items-center gap-2 active:translate-y-1 active:border-b-0 transition-all">
-                 <span className="text-3xl">🎒</span><span className="text-[10px] font-black text-zinc-800 uppercase tracking-widest">Shop</span>
+               <button onClick={() => navTo('SHOP')} className="bg-white p-5 rounded-[2rem] shadow-xl border-b-8 border-zinc-200 flex flex-col items-center gap-2 active:translate-y-1 active:border-b-0 transition-all hover:bg-zinc-50">
+                 <span className="text-4xl">🎒</span><span className="text-[11px] font-black text-zinc-800 uppercase tracking-widest">Shop</span>
                </button>
             </div>
           </div>
@@ -528,20 +588,27 @@ const App: React.FC = () => {
               </div>
 
               <div className="bg-white border-2 border-zinc-100 p-4 rounded-2xl shadow-sm">
-                <h3 className="font-black text-zinc-800 text-[10px] mb-2 uppercase tracking-wider">📅 入試日の設定</h3>
+                <h3 className="font-black text-zinc-800 text-[10px] mb-2 uppercase tracking-wider flex items-center gap-2">
+                  <span>📅</span> 入試日の設定
+                </h3>
                 <input 
                   type="date" 
-                  className="w-full bg-zinc-50 border border-zinc-200 p-2.5 rounded-xl font-black text-[10px] outline-none focus:border-red-500"
+                  className="w-full bg-zinc-50 border border-zinc-200 p-3 rounded-xl font-black text-[11px] outline-none focus:border-red-500 transition-all appearance-none"
                   value={user.examDate || ""}
                   onChange={(e) => saveUserData({...user, examDate: e.target.value})}
                 />
               </div>
 
               <div className="bg-white border-2 border-zinc-100 p-4 rounded-2xl shadow-sm">
-                <h3 className="font-black text-zinc-800 text-[10px] mb-3 uppercase tracking-wider">🎵 サウンド設定</h3>
+                <h3 className="font-black text-zinc-800 text-[10px] mb-3 uppercase tracking-wider flex items-center gap-2">
+                  <span>🎵</span> サウンド設定
+                </h3>
                 <div className="flex items-center justify-between">
                    <span className="text-[8px] font-black text-zinc-400 uppercase tracking-widest">BGM ON/OFF</span>
-                   <button onClick={() => { initAudio(); toggleBgm(); }} className={`px-4 py-1.5 rounded-full font-black text-[9px] transition-all ${isBgmPlaying ? 'bg-red-600 text-white shadow-md' : 'bg-zinc-100 text-zinc-400'}`}>
+                   <button 
+                     onClick={() => { initAudio(); toggleBgm(); }} 
+                     className={`px-6 py-2 rounded-full font-black text-[10px] transition-all shadow-md active:scale-95 ${isBgmPlaying ? 'bg-red-600 text-white' : 'bg-zinc-100 text-zinc-400'}`}
+                   >
                       {isBgmPlaying ? 'ON' : 'OFF'}
                    </button>
                 </div>
@@ -589,7 +656,7 @@ const App: React.FC = () => {
       {currentPage !== 'LOGIN' && user && (
         <header className="px-5 py-2 flex justify-between items-center sticky top-0 z-40 bg-white/95 backdrop-blur-xl border-b-2 border-zinc-100 shadow-sm h-12">
           <div className="flex items-center gap-2 cursor-pointer" onClick={() => navTo('HOME')}>
-            <div className="w-7 h-7 bg-zinc-800 rounded-lg flex items-center justify-center text-sm shadow-lg relative">
+            <div className="w-7 h-7 bg-zinc-800 rounded-lg flex items-center justify-center text-sm shadow-lg relative transition-transform active:scale-110">
               🎯
               {isBgmPlaying && <div className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-red-500 rounded-full animate-ping"></div>}
             </div>
@@ -600,11 +667,11 @@ const App: React.FC = () => {
           <div className="flex items-center gap-2">
             <button 
               onClick={() => { initAudio(); toggleBgm(); }} 
-              className={`w-7 h-7 rounded-full flex items-center justify-center text-xs transition-all shadow-sm active:scale-90 ${isBgmPlaying ? 'bg-red-50 text-red-600' : 'bg-zinc-100 text-zinc-300'}`}
+              className={`w-7 h-7 rounded-full flex items-center justify-center text-xs transition-all shadow-sm active:scale-90 ${isBgmPlaying ? 'bg-red-50 text-red-600 border border-red-100' : 'bg-zinc-100 text-zinc-300 border border-zinc-200'}`}
             >
               {isBgmPlaying ? '🎵' : '🔇'}
             </button>
-            <div className="bg-red-50 px-2.5 py-1 rounded-full border border-red-100 font-black text-[8px] text-red-600">
+            <div className="bg-red-50 px-2.5 py-1 rounded-full border border-red-100 font-black text-[8px] text-red-600 shadow-inner">
                {user.points}P
             </div>
           </div>
@@ -619,6 +686,13 @@ const App: React.FC = () => {
         .animate-result-pop { animation: resultPop 1.3s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
         .custom-scrollbar::-webkit-scrollbar { width: 3px; }
         .custom-scrollbar::-webkit-scrollbar-thumb { background: #e4e4e7; border-radius: 10px; }
+        @keyframes bounce-slow {
+          0%, 100% { transform: translateY(-5px); }
+          50% { transform: translateY(5px); }
+        }
+        .animate-bounce-slow {
+          animation: bounce-slow 3s ease-in-out infinite;
+        }
       `}</style>
     </div>
   );
