@@ -27,7 +27,6 @@ export interface TestResult {
 export interface UserProfile {
   id: string;
   nickname: string;
-  city: string; // 市町村
   points: number;
   totalPoints: number;
   loginDays: number;
@@ -41,8 +40,9 @@ export interface Reward {
   cost: number;
   emoji: string;
   description: string;
+  secret?: boolean;
 }
 
-export type AppState = 'LOGIN' | 'HOME' | 'LEARN' | 'QUIZ' | 'REVIEW' | 'TEST' | 'RANKING' | 'SHOP';
+export type AppState = 'LOGIN' | 'HOME' | 'LEARN' | 'QUIZ' | 'REVIEW' | 'TEST' | 'SHOP';
 
 export type StudyMode = 'EN_TO_JP' | 'JP_TO_EN' | 'EXAMPLE_FILL';

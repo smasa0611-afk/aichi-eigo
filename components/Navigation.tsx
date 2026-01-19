@@ -11,7 +11,6 @@ const Navigation: React.FC<NavigationProps> = ({ current, setPage }) => {
   const items = [
     { id: 'HOME', icon: '🏠', label: '机' },
     { id: 'LEARN', icon: '📓', label: '特訓' },
-    { id: 'RANKING', icon: '📈', label: '順位' },
     { id: 'SHOP', icon: '🎒', label: '装備' },
     { id: 'REVIEW', icon: '📊', label: '分析' },
   ];

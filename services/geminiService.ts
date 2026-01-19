@@ -1,43 +1,48 @@
 
 import { WordCard, QuizQuestion, StudyMode } from "../types";
 
+// iOS/Safariでの音声再生を許可するためのフラグ
+let isAudioUnlocked = false;
+
 export const speakMessage = (text: string): void => {
   if (typeof window === 'undefined' || !window.speechSynthesis) return;
 
-  // 重要：iOS/Safari対策。
-  // 以前の発話を即座にキャンセル（これ自体もユーザー操作のコンテキストで行う必要がある）
+  // キューに残っている音声をすべてクリア（iOSで重要）
   window.speechSynthesis.cancel();
 
-  // 1. 新しい発話オブジェクトを作成
   const uttr = new SpeechSynthesisUtterance(text);
   
-  // 2. 言語判定
+  // 英語か日本語かを判定
   const isEnglish = /^[A-Za-z\s,!?.]+$/.test(text);
   uttr.lang = isEnglish ? 'en-US' : 'ja-JP';
-  uttr.rate = 0.9; // 少しゆっくりめに
+  uttr.rate = 0.9; 
   uttr.pitch = 1.0;
   uttr.volume = 1.0;
 
-  // 3. ボイスの選択（同期的に取得できる範囲で）
+  // モバイルブラウザによってはボイスの読み込みに時間がかかるため、
+  // 可能な限り明示的に指定
   const voices = window.speechSynthesis.getVoices();
   if (voices.length > 0) {
-    const targetVoice = voices.find(v => v.lang.startsWith(isEnglish ? 'en' : 'ja'));
-    if (targetVoice) uttr.voice = targetVoice;
+    // 英語の場合は Google のボイスや iOS 標準のボイスを優先的に探す
+    const targetVoice = voices.find(v => v.lang.startsWith(isEnglish ? 'en' : 'ja')) || voices[0];
+    uttr.voice = targetVoice;
   }
 
-  // 4. 即時再生
-  // setTimeoutなどを使わず、clickイベントのスタック内で直接呼び出す
+  // 実行
   window.speechSynthesis.speak(uttr);
 };
 
 export const initAudio = () => {
+  if (isAudioUnlocked) return;
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-    // 初回のユーザーインタラクションで空の発話をしてロックを解除
     try {
       window.speechSynthesis.cancel();
+      // 空のテキストを発話させて再生権限を奪取する
       const dummy = new SpeechSynthesisUtterance(" ");
       dummy.volume = 0;
       window.speechSynthesis.speak(dummy);
+      isAudioUnlocked = true;
+      console.log("SpeechSynthesis unlocked for mobile");
     } catch (e) {
       console.warn("Audio init failed", e);
     }

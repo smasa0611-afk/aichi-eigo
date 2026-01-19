@@ -3,12 +3,12 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { UserProfile, AppState, WordCard, QuizQuestion, StudyMode, TestResult, Reward } from './types';
 import { initAudio, speakMessage, generateQuizOffline } from './services/geminiService';
 import { WORD_BANK } from './constants/wordBank';
-import { AICHI_CITIES } from './constants/aichiCities';
 import Navigation from './components/Navigation.tsx';
 
 interface ExtendedUserProfile extends UserProfile {
   equippedRewardId: string | null;
   mastery: Record<string, number>; 
+  examDate?: string; // "YYYY-MM-DD"形式
 }
 
 const REWARDS: Reward[] = [
@@ -22,26 +22,30 @@ const REWARDS: Reward[] = [
   { id: 'i8', name: '本番用アナログ時計', cost: 1000, emoji: '⌚', description: '残り時間を正確に把握できる受験生の相棒。' },
   { id: 'i9', name: '滑らない靴下', cost: 1200, emoji: '⛸️', description: '物理的にも成績的にも「滑らない」。' },
   { id: 'i10', name: '特上カツ丼(夜食)', cost: 1500, emoji: '🍱', description: '「勝つ」ためのエネルギー。深夜のラストスパートに。' },
-  { id: 'i11', name: '合格祈願ミサンガ', cost: 1800, emoji: '🧶', description: '切れた時に、君の努力が実を結ぶと言われている。' },
-  { id: 'i12', name: '伝説の赤ペン', cost: 2200, emoji: '🖍️', description: '間違いが光って見えるという伝説のペン。' },
-  { id: 'i13', name: '入試突破の鍵', cost: 5000, emoji: '🔑', description: '志望校の門をこじ開ける、最終決戦用アイテム。' },
+  { id: 'i11', name: '合格祈願ミサンガ', cost: 1800, emoji: '🧶', description: '切れた時に、君の努力が実を結ぶと言われている。', secret: true },
+  { id: 'i12', name: '伝説の赤ペン', cost: 2200, emoji: '🖍️', description: '間違いが光って見えるという伝説のペン。', secret: true },
+  { id: 'i13', name: '入試突破の鍵', cost: 5000, emoji: '🔑', description: '志望校の門をこじ開ける、最終決戦用アイテム。', secret: true },
 ];
 
 const ENCOURAGEMENT_QUOTES = [
-  { text: "「限界」を決めているのは、いつだって自分だ。", author: "受験の賢者" },
-  { text: "今日、10問解いた者が、明日の1点を掴む。", author: "合格の導き手" },
-  { text: "過去問は裏切らない。裏切るのはいつも準備不足だ。", author: "入試の達人" },
-  { text: "愛知県の全中学生がライバルだ。だが最大の敵は自分だ。", author: "己の魂" },
-  { text: "英語を制する者が、入試を制する。", author: "必勝の軍師" },
-  { text: "君の努力を、結果で証明してみせろ。", author: "未来の守護者" },
-  { text: "迷ったら、一単語でも多く覚えろ。", author: "英単の神" },
-  { text: "本番まであと少し。ここからが勝負だぞ。", author: "不屈の講師" },
-  { text: "1点の重みを知る者が、合格を掴み取る。", author: "先人の格言" },
-  { text: "苦しいのは、君が前に進んでいる証拠だ。", author: "勇気の伝道師" }
+  { text: "迷う時間で、1語いけ。", author: "英語の神" },
+  { text: "単語は逃げない。やるかどうかだ。", author: "英語の神" },
+  { text: "今日やった分は、確実に残る。", author: "英語 of GOD" },
+  { text: "覚えた数＝武器の数。", author: "英語 of GOD" },
+  { text: "単語帳、開け。それだけ。", author: "英語 of GOD" },
+  { text: "正直、直前が一番伸びた。", author: "志望校合格の先輩" },
+  { text: "不安は消えない。慣れるだけ。", author: "志望校合格の先輩" },
+  { text: "本番、思ったより普通。", author: "志望校合格の先輩" },
+  { text: "やり切った感覚は残る。", author: "志望校合格の先輩" },
+  { text: "直前の行動が、そのまま出る。", author: "志望校合格の先輩" },
 ];
 
 const useSoundSystem = () => {
   const audioCtx = useRef<AudioContext | null>(null);
+  const bgmNode = useRef<AudioBufferSourceNode | null>(null);
+  const [isBgmPlaying, setIsBgmPlaying] = useState(false);
+  const customBgmPath = '/assets/bgm.mp3';
+
   const initContext = async () => {
     if (!audioCtx.current) {
       audioCtx.current = new (window.AudioContext || (window as any).webkitAudioContext)({ sampleRate: 44100 });
@@ -50,6 +54,7 @@ const useSoundSystem = () => {
     initAudio(); 
     return audioCtx.current;
   };
+
   const playSE = async (type: 'click' | 'correct' | 'wrong') => {
     try {
       const ctx = await initContext();
@@ -77,14 +82,59 @@ const useSoundSystem = () => {
       }
     } catch (e) {}
   };
-  return { playSE, initContext };
+
+  const toggleBgm = async () => {
+    const ctx = await initContext();
+    if (isBgmPlaying) {
+      bgmNode.current?.stop();
+      setIsBgmPlaying(false);
+    } else {
+      try {
+        const response = await fetch(customBgmPath);
+        if (!response.ok) throw new Error('BGM not found');
+        const arrayBuffer = await response.arrayBuffer();
+        const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
+        const source = ctx.createBufferSource();
+        source.buffer = audioBuffer;
+        source.loop = true;
+        const gain = ctx.createGain();
+        gain.gain.value = 0.3;
+        source.connect(gain);
+        gain.connect(ctx.destination);
+        source.start(0);
+        bgmNode.current = source;
+        setIsBgmPlaying(true);
+      } catch (e) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(440, ctx.currentTime);
+        gain.gain.value = 0.05;
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        bgmNode.current = (osc as any);
+        setIsBgmPlaying(true);
+      }
+    }
+  };
+
+  return { playSE, initContext, isBgmPlaying, toggleBgm };
 };
 
 const MasteryStars: React.FC<{ level: number }> = ({ level }) => {
+  const getStarColor = (i: number) => {
+    if (i > level) return 'text-zinc-100';
+    if (level >= 5) return 'text-indigo-400 animate-pulse'; 
+    if (level === 4) return 'text-cyan-400';                
+    if (level === 3) return 'text-yellow-400';               
+    if (level === 2) return 'text-zinc-400';                 
+    return 'text-orange-400';                                
+  };
   return (
     <div className="flex gap-0.5">
-      {[1, 2, 3].map(i => (
-        <span key={i} className={`text-[9px] ${i <= level ? 'text-yellow-400' : 'text-zinc-200'}`}>★</span>
+      {[1, 2, 3, 4, 5].map(i => (
+        <span key={i} className={`text-[9px] ${getStarColor(i)} transition-colors duration-500`}>★</span>
       ))}
     </div>
   );
@@ -95,7 +145,6 @@ const App: React.FC = () => {
   const [user, setUser] = useState<ExtendedUserProfile | null>(null);
   const [loginId, setLoginId] = useState('');
   const [nickname, setNickname] = useState('');
-  const [selectedCity, setSelectedCity] = useState(AICHI_CITIES[0]);
   const [isFirstLogin, setIsFirstLogin] = useState(false);
   const [selectedStage, setSelectedStage] = useState<number>(1);
   const [quizQuestions, setQuizQuestions] = useState<QuizQuestion[]>([]);
@@ -104,17 +153,36 @@ const App: React.FC = () => {
   const [lastAnswerFeedback, setLastAnswerFeedback] = useState<'CORRECT' | 'WRONG' | null>(null);
   const [testHistory, setTestHistory] = useState<TestResult[]>([]);
   const [studyMode, setStudyMode] = useState<StudyMode>('EN_TO_JP');
-  const [rankingPeriod, setRankingPeriod] = useState<'DAY' | 'WEEK' | 'MONTH' | 'TOTAL'>('DAY');
   const [sessionCorrectIds, setSessionCorrectIds] = useState<string[]>([]);
   const [learnTab, setLearnTab] = useState<'STAGE' | 'YEAR' | 'THEME'>('STAGE');
   const [filterYear, setFilterYear] = useState<string | null>(null);
   const [filterTheme, setFilterTheme] = useState<string | null>(null);
 
-  const { playSE, initContext } = useSoundSystem();
+  const { playSE, initContext, isBgmPlaying, toggleBgm } = useSoundSystem();
 
   const currentQuote = useMemo(() => {
     return ENCOURAGEMENT_QUOTES[Math.floor(Math.random() * ENCOURAGEMENT_QUOTES.length)];
   }, [currentPage]);
+
+  const weakWords = useMemo(() => {
+    if (!user) return [];
+    return WORD_BANK.filter(w => (user.mastery[w.id] || 0) < 3);
+  }, [user?.mastery]);
+
+  const masterCount = useMemo(() => {
+    if (!user) return 0;
+    return Object.values(user.mastery).filter((v: number) => v >= 5).length;
+  }, [user?.mastery]);
+
+  const daysToExam = useMemo(() => {
+    if (!user?.examDate) return null;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const exam = new Date(user.examDate);
+    exam.setHours(0, 0, 0, 0);
+    const diff = exam.getTime() - today.getTime();
+    return Math.ceil(diff / (1000 * 60 * 60 * 24));
+  }, [user?.examDate]);
 
   const saveUserData = (updated: ExtendedUserProfile) => {
     setUser(updated);
@@ -150,7 +218,6 @@ const App: React.FC = () => {
         const newUser: ExtendedUserProfile = { 
           id: loginId, 
           nickname: nickname.trim(), 
-          city: selectedCity,
           points: 200, 
           totalPoints: 200, 
           loginDays: 1, 
@@ -167,6 +234,7 @@ const App: React.FC = () => {
   };
 
   const handleSpeak = (text: string) => {
+    initAudio();
     speakMessage(text);
   };
 
@@ -177,41 +245,32 @@ const App: React.FC = () => {
     return WORD_BANK.slice(stageStartIndex, stageStartIndex + 30);
   }, [selectedStage, filterYear, filterTheme]);
 
-  const startQuiz = async (mode: StudyMode) => {
+  const getStageMastery = (stageIdx: number) => {
+    if (!user) return 0;
+    const startIndex = stageIdx * 30;
+    const stageWords = WORD_BANK.slice(startIndex, startIndex + 30);
+    const sum = stageWords.reduce((acc, w) => acc + (user.mastery[w.id] || 0), 0);
+    return Math.floor((sum / (stageWords.length * 5)) * 100);
+  };
+
+  const startQuiz = async (mode: StudyMode, customList?: WordCard[]) => {
     if (!user) return;
     await initContext();
     playSE('click');
-    const sortedWords = [...currentWordList].sort((a, b) => (user.mastery[a.id] || 0) - (user.mastery[b.id] || 0) || Math.random() - 0.5);
+    
+    const baseList = customList || currentWordList;
+    const sortedWords = [...baseList].sort((a, b) => {
+      const masteryA = user.mastery[a.id] || 0;
+      const masteryB = user.mastery[b.id] || 0;
+      if (masteryA !== masteryB) return masteryA - masteryB;
+      return Math.random() - 0.5;
+    });
+
     const selectedWordsForQuiz = sortedWords.slice(0, 10);
     setQuizQuestions(generateQuizOffline(selectedWordsForQuiz, mode, WORD_BANK));
     setCurrentQuizIdx(0); setCorrectCount(0); setLastAnswerFeedback(null); setStudyMode(mode); setSessionCorrectIds([]);
     setCurrentPage('QUIZ');
   };
-
-  const computedRanking = useMemo(() => {
-    let allUsersMap: Record<string, any> = {};
-    try { const stored = localStorage.getItem('aichi_exam_all_users'); allUsersMap = stored ? JSON.parse(stored) : {}; } catch (e) {}
-    
-    const rankings = Object.values(allUsersMap).map((u: any) => {
-      let periodPoints = 0;
-      if (rankingPeriod === 'TOTAL') {
-        periodPoints = u.totalPoints || 0;
-      } else {
-        const now = Date.now();
-        const dayMs = 24 * 60 * 60 * 1000;
-        const threshold = rankingPeriod === 'DAY' ? dayMs : rankingPeriod === 'WEEK' ? dayMs * 7 : dayMs * 30;
-        try {
-          const historyStr = localStorage.getItem(`aichi_exam_history_${u.id}`);
-          if (historyStr) {
-            const history: TestResult[] = JSON.parse(historyStr);
-            periodPoints = history.filter(h => (now - h.timestamp) < threshold).reduce((sum, h) => sum + h.score, 0);
-          }
-        } catch (e) {}
-      }
-      return { id: u.id, nickname: u.nickname, city: u.city, displayPoints: periodPoints };
-    });
-    return rankings.sort((a, b) => b.displayPoints - a.displayPoints).slice(0, 20);
-  }, [rankingPeriod, currentPage]);
 
   const years = ["R7", "R6", "R5", "R4"];
   const themes = ["IT", "環境", "社会", "文化", "サービス", "教育", "安全", "共通"];
@@ -223,10 +282,10 @@ const App: React.FC = () => {
           <div className="w-full max-w-sm">
             <div className="mb-4 text-7xl animate-bounce">🔥</div>
             <h1 className="text-4xl font-black text-white mb-1 italic tracking-tighter">AICHI EXAM</h1>
-            <p className="text-[10px] font-black text-red-500 tracking-[0.4em] mb-10 uppercase">Spark Your Soul</p>
+            <p className="text-[10px] font-black text-red-500 tracking-[0.4em] mb-12 uppercase">Spark Your Soul</p>
             <div className="space-y-4">
               <div className="text-left space-y-1">
-                <label className="text-[10px] font-black text-zinc-500 ml-2 uppercase">Student ID</label>
+                <label className="text-[10px] font-black text-zinc-500 ml-2 uppercase">Student ID (8 digits)</label>
                 <input type="text" inputMode="numeric" placeholder="受験番号(8桁)" maxLength={8} className="w-full bg-[#2a2a2a] border-2 border-zinc-700 p-5 rounded-2xl text-center text-2xl font-black text-white outline-none focus:border-red-500 transition-all" value={loginId} onChange={e => setLoginId(e.target.value.replace(/\D/g, ''))} />
               </div>
               {isFirstLogin && (
@@ -236,18 +295,9 @@ const App: React.FC = () => {
                     <input type="text" placeholder="ニックネーム" className="w-full bg-[#2a2a2a] border-2 border-zinc-700 p-5 rounded-2xl text-center font-black text-white outline-none focus:border-red-500" value={nickname} onChange={e => setNickname(e.target.value)} />
                     <p className="text-[9px] text-red-400 mt-1 ml-2">※本名は絶対に入力しないでね！</p>
                   </div>
-                  <div className="relative text-left space-y-1">
-                    <label className="text-[10px] font-black text-zinc-500 ml-2 uppercase">Area</label>
-                    <select className="w-full bg-[#2a2a2a] border-2 border-zinc-700 p-5 rounded-2xl text-center font-black text-white outline-none appearance-none" value={selectedCity} onChange={e => setSelectedCity(e.target.value)}>
-                      {AICHI_CITIES.map(c => <option key={c} value={c}>{c}</option>)}
-                    </select>
-                    <div className="absolute right-5 bottom-5 pointer-events-none text-zinc-500">▼</div>
-                  </div>
                 </div>
               )}
-              <button onClick={handleLogin} disabled={loginId.length < 8} className="w-full bg-red-600 disabled:bg-zinc-800 text-white py-5 rounded-2xl font-black text-xl shadow-xl active:scale-95 transition-all mt-4">
-                {isFirstLogin ? '挑戦を開始する' : 'ゲートを開く'}
-              </button>
+              <button onClick={handleLogin} disabled={loginId.length < 8} className="w-full bg-red-600 disabled:bg-zinc-800 text-white py-5 rounded-2xl font-black text-xl shadow-xl active:scale-95 transition-all mt-4">ゲートを突破する</button>
             </div>
           </div>
         </div>
@@ -260,75 +310,112 @@ const App: React.FC = () => {
       case 'HOME':
         const equipped = REWARDS.find(r => r.id === user.equippedRewardId);
         return (
-          <div className="p-6 pt-12 space-y-10 page-enter pb-32 flex flex-col items-center">
-            <div className="w-48 h-48 bg-white border-4 border-zinc-800 rounded-3xl shadow-xl flex items-center justify-center text-8xl relative overflow-hidden">
+          <div className="p-4 pt-6 space-y-4 page-enter pb-28 flex flex-col items-center">
+            <div className="w-full max-w-sm px-2">
+              {daysToExam !== null ? (
+                <div className="bg-red-600 text-white px-5 py-3 rounded-2xl shadow-xl flex items-center justify-between border-b-4 border-red-800">
+                  <span className="text-[9px] font-black uppercase tracking-widest opacity-80">Final Exam</span>
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="text-[10px] font-black">あと</span>
+                    <span className="text-3xl font-black italic">
+                      {daysToExam === 0 ? "当日" : daysToExam < 0 ? "終了" : `${daysToExam}日`}
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <button onClick={() => navTo('REVIEW')} className="w-full bg-zinc-100 text-zinc-400 py-3 rounded-2xl text-[9px] font-black border-2 border-dashed border-zinc-200 uppercase tracking-tighter">
+                  分析画面から入試日を設定してください 🔥
+                </button>
+              )}
+            </div>
+
+            <div className="w-40 h-40 bg-white border-4 border-zinc-800 rounded-3xl shadow-xl flex items-center justify-center text-6xl relative overflow-hidden">
                <div className="absolute inset-0 opacity-10 bg-[url('https://www.transparenttextures.com/patterns/notebook.png')]"></div>
                {equipped ? equipped.emoji : '📖'}
             </div>
-            <div className="bg-zinc-800 p-8 rounded-[2rem] shadow-2xl max-w-[340px] w-full text-center relative">
-               <div className="absolute -top-3 left-1/2 -translate-x-1/2 w-6 h-6 bg-zinc-800 rotate-45"></div>
-               <p className="text-white font-black text-xl italic leading-snug">「{currentQuote.text}」</p>
-               <p className="text-zinc-500 text-[10px] mt-4 font-black uppercase tracking-widest">— {currentQuote.author}</p>
+
+            <div className="bg-zinc-800 p-5 rounded-[2rem] shadow-2xl max-w-[340px] w-full text-center relative mx-4">
+               <div className="absolute -top-2 left-1/2 -translate-x-1/2 w-4 h-4 bg-zinc-800 rotate-45"></div>
+               <p className="text-white font-black text-[15px] italic leading-snug">「{currentQuote.text}」</p>
+               <p className="text-zinc-500 text-[8px] mt-2 font-black uppercase tracking-widest">— {currentQuote.author}</p>
             </div>
-            <div className="grid grid-cols-2 gap-4 w-full max-w-sm">
-               <button onClick={() => navTo('LEARN')} className="bg-white p-7 rounded-3xl shadow-lg border-b-8 border-zinc-200 flex flex-col items-center gap-3 active:translate-y-1 active:border-b-0 transition-all">
-                 <span className="text-5xl">📓</span><span className="text-xs font-black text-zinc-800 uppercase">Training</span>
+
+            <div className="grid grid-cols-2 gap-4 w-full max-w-sm px-4">
+               <button onClick={() => navTo('LEARN')} className="bg-white p-4 rounded-3xl shadow-lg border-b-8 border-zinc-200 flex flex-col items-center gap-2 active:translate-y-1 active:border-b-0 transition-all">
+                 <span className="text-3xl">📓</span><span className="text-[10px] font-black text-zinc-800 uppercase tracking-widest">Training</span>
                </button>
-               <button onClick={() => navTo('RANKING')} className="bg-white p-7 rounded-3xl shadow-lg border-b-8 border-zinc-200 flex flex-col items-center gap-3 active:translate-y-1 active:border-b-0 transition-all">
-                 <span className="text-5xl">📈</span><span className="text-xs font-black text-zinc-800 uppercase">Ranking</span>
+               <button onClick={() => navTo('SHOP')} className="bg-white p-4 rounded-3xl shadow-lg border-b-8 border-zinc-200 flex flex-col items-center gap-2 active:translate-y-1 active:border-b-0 transition-all">
+                 <span className="text-3xl">🎒</span><span className="text-[10px] font-black text-zinc-800 uppercase tracking-widest">Shop</span>
                </button>
             </div>
           </div>
         );
       case 'LEARN':
         return (
-          <div className="p-6 pt-12 space-y-8 page-enter pb-32">
-            <div className="flex bg-zinc-200 p-2 rounded-2xl">
+          <div className="p-4 pt-6 space-y-6 page-enter pb-32">
+            <div className="flex bg-zinc-200 p-1 rounded-2xl max-w-sm mx-auto">
               {(['STAGE', 'YEAR', 'THEME'] as const).map(tab => (
-                <button key={tab} onClick={() => setLearnTab(tab)} className={`flex-1 py-4 rounded-xl font-black text-[12px] uppercase tracking-widest transition-all ${learnTab === tab ? 'bg-zinc-800 text-white shadow-lg' : 'text-zinc-500'}`}>{tab === 'STAGE' ? '番号順' : tab === 'YEAR' ? '年度別' : 'トピック'}</button>
+                <button key={tab} onClick={() => setLearnTab(tab)} className={`flex-1 py-2.5 rounded-xl font-black text-[9px] uppercase tracking-widest transition-all ${learnTab === tab ? 'bg-zinc-800 text-white shadow-lg' : 'text-zinc-500'}`}>{tab === 'STAGE' ? '番号順' : tab === 'YEAR' ? '年度別' : 'トピック'}</button>
               ))}
             </div>
-            <div className="grid grid-cols-2 gap-4">
-              {learnTab === 'STAGE' && Array.from({ length: 5 }).map((_, i) => (
-                <button key={i} onClick={() => { setSelectedStage(i + 1); setFilterYear(null); setFilterTheme(null); navTo('TEST'); }} className="p-8 bg-white rounded-3xl border-2 border-zinc-100 shadow-md active:scale-95 flex flex-col items-center gap-3">
-                  <span className="text-3xl">🎯</span><span className="font-black text-xl text-zinc-800">Stage {i+1}</span>
-                </button>
-              ))}
+            <div className="grid grid-cols-2 gap-3 px-1 max-w-sm mx-auto overflow-y-auto max-h-[70vh] custom-scrollbar">
+              {learnTab === 'STAGE' && Array.from({ length: 5 }).map((_, i) => {
+                const mastery = getStageMastery(i);
+                return (
+                  <button key={i} onClick={() => { setSelectedStage(i + 1); setFilterYear(null); setFilterTheme(null); navTo('TEST'); }} className="p-4 bg-white rounded-2xl border-2 border-zinc-100 shadow-sm active:scale-95 flex flex-col items-center gap-1.5 relative overflow-hidden">
+                    <span className="text-xl">🎯</span>
+                    <span className="font-black text-sm text-zinc-800">Stage {i+1}</span>
+                    <div className="w-full bg-zinc-100 h-1 rounded-full mt-1 overflow-hidden">
+                      <div className="bg-cyan-500 h-full transition-all duration-1000" style={{ width: `${mastery}%` }}></div>
+                    </div>
+                    <span className="text-[7px] font-black text-zinc-400 uppercase">Mastery: {mastery}%</span>
+                  </button>
+                );
+              })}
               {learnTab === 'YEAR' && years.map(yr => (
-                <button key={yr} onClick={() => { setFilterYear(yr); setFilterTheme(null); navTo('TEST'); }} className="p-8 bg-zinc-800 text-white rounded-3xl shadow-xl active:scale-95 flex flex-col items-center gap-2">
-                  <span className="text-[10px] font-black opacity-40">TARGET</span><span className="text-4xl font-black italic">{yr}</span>
+                <button key={yr} onClick={() => { setFilterYear(yr); setFilterTheme(null); navTo('TEST'); }} className="p-5 bg-zinc-800 text-white rounded-2xl shadow-xl active:scale-95 flex flex-col items-center gap-1">
+                  <span className="text-[7px] font-black opacity-40 uppercase tracking-widest">Target</span><span className="text-2xl font-black italic">{yr}</span>
                 </button>
               ))}
               {learnTab === 'THEME' && themes.map(th => (
-                <button key={th} onClick={() => { setFilterTheme(th); setFilterYear(null); navTo('TEST'); }} className="p-6 bg-white rounded-3xl border-2 border-zinc-100 shadow-md active:scale-95 font-black text-xl text-zinc-800">{th}</button>
+                <button key={th} onClick={() => { setFilterTheme(th); setFilterYear(null); navTo('TEST'); }} className="p-4 bg-white rounded-2xl border-2 border-zinc-100 shadow-sm active:scale-95 font-black text-sm text-zinc-800">{th}</button>
               ))}
             </div>
           </div>
         );
       case 'TEST':
         return (
-          <div className="p-4 pt-10 space-y-4 page-enter pb-48 flex flex-col items-center">
-            <div className="flex items-center justify-between w-full max-w-sm mb-1 px-1">
-              <button onClick={() => navTo('LEARN')} className="text-zinc-800 font-black text-[9px] bg-white px-3 py-2 rounded-xl border-2 border-zinc-800 uppercase shadow-[2px_2px_0px_#27272a]">Back</button>
-              <h2 className="text-lg font-black text-zinc-800 italic underline decoration-red-500 decoration-2 truncate max-w-[200px]">{filterYear || filterTheme || `Stage ${selectedStage}`}</h2>
+          <div className="p-4 pt-4 space-y-3 page-enter pb-48 flex flex-col items-center">
+            <div className="flex items-center justify-between w-full max-w-sm mb-0 px-1">
+              <button onClick={() => navTo('LEARN')} className="text-zinc-800 font-black text-[9px] bg-white px-3 py-1.5 rounded-lg border-2 border-zinc-800 uppercase shadow-[2px_2px_0px_#27272a]">Back</button>
+              <div className="text-right">
+                <h2 className="text-[11px] font-black text-zinc-800 italic truncate max-w-[120px]">{filterYear || filterTheme || `Stage ${selectedStage}`}</h2>
+              </div>
             </div>
-            <div className="grid grid-cols-2 gap-3 w-full max-w-sm mb-2 px-1">
-              <button onClick={() => startQuiz('EN_TO_JP')} className="bg-zinc-800 text-white py-3 rounded-2xl font-black text-xs shadow-xl active:translate-y-1">英和テスト</button>
-              <button onClick={() => startQuiz('JP_TO_EN')} className="bg-white text-zinc-800 border-2 border-zinc-800 py-3 rounded-2xl font-black text-xs shadow-xl active:translate-y-1">和英テスト</button>
+            <div className="grid grid-cols-2 gap-2 w-full max-w-sm mb-1 px-1">
+              <button onClick={() => startQuiz('EN_TO_JP')} className="bg-zinc-800 text-white py-2.5 rounded-xl font-black text-[10px] shadow-lg active:translate-y-0.5">英和テスト</button>
+              <button onClick={() => startQuiz('JP_TO_EN')} className="bg-white text-zinc-800 border-2 border-zinc-800 py-2 rounded-xl font-black text-[10px] shadow-lg active:translate-y-0.5">和英テスト</button>
             </div>
-            <div className="space-y-2 w-full max-w-sm overflow-y-auto max-h-[64vh] custom-scrollbar px-1">
+            <div className="space-y-2 w-full max-w-sm overflow-y-auto max-h-[68vh] custom-scrollbar px-1">
               {currentWordList.map((w, idx) => (
-                <div key={w.id} className="p-3.5 bg-white rounded-xl border-2 border-zinc-50 flex items-center justify-between shadow-sm">
-                  <div className="min-w-0 flex-1 pr-3">
-                    <div className="flex items-center gap-1.5 mb-0.5"><span className="text-[8px] font-black text-zinc-300 uppercase">NO.{idx+1}</span><MasteryStars level={user.mastery[w.id]||0} /></div>
-                    <p className="text-base font-black text-zinc-800 leading-tight truncate">{w.word}</p>
-                    <p className="text-[11px] font-bold text-zinc-500 mb-1.5 truncate">{w.meaning}</p>
-                    <div className="flex gap-1 flex-wrap">
-                      <span className="text-[7px] bg-red-600 text-white px-1.5 py-0.5 rounded-sm font-black whitespace-nowrap">{w.exampleSentence.replace('Exam Info: ', '')}</span>
-                      <span className="text-[7px] bg-zinc-100 text-zinc-400 px-1.5 py-0.5 rounded-sm font-black whitespace-nowrap">{w.exampleMeaning.replace('テーマ: ', '')}</span>
+                <div key={w.id} className="p-3 bg-white rounded-xl border-2 border-zinc-50 flex items-center justify-between shadow-sm min-h-[70px]">
+                  <div className="min-w-0 flex-1 pr-2">
+                    <div className="flex items-center gap-1.5 mb-0.5">
+                      <span className="text-[7px] font-black text-zinc-300 uppercase tracking-tighter">NO.{idx+1}</span>
+                      <MasteryStars level={user.mastery[w.id]||0} />
+                      <span className="text-[7px] font-black text-red-500/60 bg-red-50 px-1 rounded ml-auto">
+                        {w.exampleSentence.replace('Exam Info: ', '')}
+                      </span>
                     </div>
+                    <p className="text-[14px] font-black text-zinc-800 leading-tight truncate">{w.word}</p>
+                    <p className="text-[10px] font-bold text-zinc-500 truncate leading-none mt-0.5">{w.meaning}</p>
                   </div>
-                  <button onClick={() => handleSpeak(w.word)} className="text-2xl flex-shrink-0 p-1 bg-zinc-50 rounded-lg active:scale-90">🔊</button>
+                  <button 
+                    onClick={() => handleSpeak(w.word)} 
+                    className="w-12 h-12 flex-shrink-0 flex items-center justify-center bg-zinc-50 rounded-xl active:scale-90 shadow-inner text-xl border border-zinc-100"
+                  >
+                    🔊
+                  </button>
                 </div>
               ))}
             </div>
@@ -337,14 +424,14 @@ const App: React.FC = () => {
       case 'QUIZ':
         const q = quizQuestions[currentQuizIdx];
         return (
-          <div className="p-4 pt-12 min-h-screen page-enter bg-[#1a1a1a] flex flex-col items-center text-center">
-            {lastAnswerFeedback && <div className="fixed inset-0 flex items-center justify-center z-[100] animate-result-pop"><span className={`text-[12rem] font-black drop-shadow-2xl ${lastAnswerFeedback === 'CORRECT' ? 'text-red-500' : 'text-zinc-600'}`}>{lastAnswerFeedback === 'CORRECT' ? '○' : '×'}</span></div>}
-            <div className="w-full max-w-sm space-y-6">
-              <div className="bg-white p-8 rounded-[2.5rem] border-8 border-zinc-800 shadow-2xl relative min-h-[160px] flex items-center justify-center">
-                <div className="absolute -top-5 bg-red-600 text-white px-5 py-1.5 rounded-full font-black text-xs tracking-widest shadow-lg">{currentQuizIdx+1} / 10</div>
-                <h3 className="text-lg font-black text-zinc-800 leading-tight tracking-tighter break-words px-2">{q?.question}</h3>
+          <div className="p-4 pt-10 min-h-screen page-enter bg-[#1a1a1a] flex flex-col items-center text-center">
+            {lastAnswerFeedback && <div className="fixed inset-0 flex items-center justify-center z-[100] animate-result-pop"><span className={`text-[8rem] font-black drop-shadow-2xl ${lastAnswerFeedback === 'CORRECT' ? 'text-red-500' : 'text-zinc-600'}`}>{lastAnswerFeedback === 'CORRECT' ? '○' : '×'}</span></div>}
+            <div className="w-full max-w-sm space-y-4">
+              <div className="bg-white p-5 rounded-2xl border-4 border-zinc-800 shadow-2xl relative min-h-[120px] flex items-center justify-center">
+                <div className="absolute -top-3 bg-red-600 text-white px-3 py-0.5 rounded-full font-black text-[9px] tracking-widest shadow-lg">{currentQuizIdx+1} / 10</div>
+                <h3 className="text-sm font-black text-zinc-800 leading-tight tracking-tight break-words px-1">{q?.question}</h3>
               </div>
-              <div className="grid gap-3">
+              <div className="grid gap-2">
                 {q?.options.map((opt, i) => (
                   <button key={i} onClick={() => {
                     if (lastAnswerFeedback) return;
@@ -353,101 +440,143 @@ const App: React.FC = () => {
                     setLastAnswerFeedback(isCorrect ? 'CORRECT' : 'WRONG');
                     if (isCorrect) {
                       setCorrectCount(c => c + 1);
-                      const targetWord = WORD_BANK.find(w => studyMode === 'EN_TO_JP' ? w.meaning === q.correctAnswer : w.word === q.correctAnswer);
-                      if (targetWord) setSessionCorrectIds(prev => [...prev, targetWord.id]);
+                      const actualTarget = WORD_BANK.find(w => (studyMode === 'EN_TO_JP' ? w.meaning === q.correctAnswer : w.word === q.correctAnswer));
+                      if (actualTarget) setSessionCorrectIds(prev => [...prev, actualTarget.id]);
                     }
                     setTimeout(() => {
-                      if (currentQuizIdx + 1 < 10) { setCurrentQuizIdx(idx => idx + 1); setLastAnswerFeedback(null); }
-                      else {
+                      if (currentQuizIdx + 1 < 10 && currentQuizIdx + 1 < quizQuestions.length) { 
+                        setCurrentQuizIdx(idx => idx + 1); setLastAnswerFeedback(null); 
+                      } else {
                         const finalScore = isCorrect ? correctCount + 1 : correctCount;
                         const newMastery = { ...user.mastery };
-                        sessionCorrectIds.concat(isCorrect ? [WORD_BANK.find(w => studyMode === 'EN_TO_JP' ? w.meaning === q.correctAnswer : w.word === q.correctAnswer)?.id || ''] : []).forEach(id => {
-                          if (id) newMastery[id] = Math.min((newMastery[id] || 0) + 1, 3);
-                        });
+                        const currentWordAtFinish = WORD_BANK.find(w => (studyMode === 'EN_TO_JP' ? w.meaning === q.correctAnswer : w.word === q.correctAnswer));
+                        const finalCorrectIds = isCorrect && currentWordAtFinish ? [...sessionCorrectIds, currentWordAtFinish.id] : sessionCorrectIds;
+                        finalCorrectIds.forEach(id => { if (id) newMastery[id] = Math.min((newMastery[id] || 0) + 1, 5); });
                         const updatedUser = { ...user, points: user.points + finalScore, totalPoints: user.totalPoints + finalScore, mastery: newMastery };
-                        const updatedHistory = [{ score: finalScore, total: 10, date: new Date().toLocaleDateString(), timestamp: Date.now(), category: filterYear || filterTheme || `Stage ${selectedStage}` }, ...testHistory].slice(0, 20);
-                        setTestHistory(updatedHistory);
-                        saveUserData(updatedUser);
+                        const updatedHistory = [{ score: finalScore, total: Math.min(10, quizQuestions.length), date: new Date().toLocaleDateString(), timestamp: Date.now(), category: filterYear || filterTheme || `Stage ${selectedStage}` }, ...testHistory].slice(0, 20);
+                        setTestHistory(updatedHistory); saveUserData(updatedUser);
                         localStorage.setItem(`aichi_exam_history_${updatedUser.id}`, JSON.stringify(updatedHistory));
                         setCurrentPage('REVIEW');
                       }
                     }, isCorrect ? 500 : 1500);
-                  }} disabled={!!lastAnswerFeedback} className={`bg-[#2a2a2a] p-5 rounded-2xl border-4 text-center font-black text-lg shadow-xl transition-all ${lastAnswerFeedback ? (opt === q.correctAnswer ? 'bg-red-600 border-red-600 text-white scale-[1.02]' : 'opacity-20 grayscale border-zinc-700') : 'border-zinc-700 text-white active:bg-zinc-700'}`}>{opt}</button>
+                  }} disabled={!!lastAnswerFeedback} className={`bg-[#2a2a2a] p-3.5 rounded-xl border-2 text-center font-black text-sm shadow-xl transition-all ${lastAnswerFeedback ? (opt === q.correctAnswer ? 'bg-red-600 border-red-600 text-white scale-[1.02]' : 'opacity-20 grayscale border-zinc-700') : 'border-zinc-700 text-white active:bg-zinc-700'}`}>{opt}</button>
                 ))}
               </div>
             </div>
           </div>
         );
-      case 'RANKING':
-        return (
-          <div className="p-6 pt-12 space-y-8 page-enter pb-32 flex flex-col items-center text-center">
-            <h2 className="text-4xl font-black text-zinc-800 italic mb-2 tracking-tighter leading-none">AICHI TOP 20</h2>
-            <div className="grid grid-cols-4 gap-1 bg-zinc-200 p-1 rounded-2xl w-full max-w-sm mb-4">
-              {(['DAY', 'WEEK', 'MONTH', 'TOTAL'] as const).map(p => (
-                <button key={p} onClick={() => { setRankingPeriod(p); playSE('click'); }} className={`py-3 rounded-xl font-black text-[10px] tracking-widest transition-all ${rankingPeriod === p ? 'bg-zinc-800 text-white shadow-lg' : 'text-zinc-500'}`}>{p === 'DAY' ? '今日' : p === 'WEEK' ? '週' : p === 'MONTH' ? '月' : '累計'}</button>
-              ))}
-            </div>
-            <div className="space-y-3 w-full max-w-sm">
-              {computedRanking.length === 0 ? <p className="text-zinc-300 font-black italic py-10">データ収集中...</p> : 
-                computedRanking.map((u, i) => (
-                <div key={u.id} className={`p-5 bg-white rounded-3xl flex items-center gap-4 border-4 relative overflow-hidden ${u.id === user.id ? 'border-red-500 shadow-xl scale-[1.02]' : 'border-zinc-100 opacity-95'}`}>
-                  <div className={`w-12 h-12 rounded-2xl flex items-center justify-center font-black text-xl flex-shrink-0 ${i === 0 ? 'bg-yellow-400 text-white ring-4 ring-yellow-50' : i === 1 ? 'bg-zinc-300 text-white' : i === 2 ? 'bg-orange-400 text-white' : 'bg-zinc-100 text-zinc-400'}`}>{i + 1}</div>
-                  <div className="flex-1 min-w-0 text-left">
-                    <p className="text-[9px] font-black text-zinc-400 uppercase tracking-widest">{u.city}</p>
-                    <p className="text-lg font-black truncate text-zinc-800">{u.nickname}</p>
-                  </div>
-                  <p className="text-2xl font-black text-red-600">{u.displayPoints}<span className="text-[10px] ml-1 opacity-40">PT</span></p>
-                </div>
-              ))}
-            </div>
-          </div>
-        );
       case 'SHOP':
         return (
-          <div className="p-6 pt-12 space-y-8 page-enter pb-48 flex flex-col items-center">
+          <div className="p-4 pt-6 space-y-4 page-enter pb-40 flex flex-col items-center">
             <div className="flex justify-between items-end w-full max-w-sm px-2">
-              <h2 className="text-4xl font-black text-zinc-800 italic">Supplies</h2>
-              <div className="bg-red-600 text-white px-6 py-3 rounded-full font-black text-lg shadow-xl">{user.points} PT</div>
+              <h2 className="text-xl font-black text-zinc-800 uppercase tracking-tighter italic">Supplies</h2>
+              <div className="bg-red-600 text-white px-4 py-1.5 rounded-full font-black text-xs shadow-xl">{user.points} PT</div>
             </div>
-            <div className="grid gap-4 w-full max-w-sm">
-              {REWARDS.map(r => (
-                <div key={r.id} className="bg-white p-5 rounded-[2rem] border-2 border-zinc-100 flex items-center justify-between shadow-md">
-                  <div className="flex items-center gap-4 flex-1">
-                    <div className="text-5xl flex-shrink-0">{r.emoji}</div>
-                    <div className="text-left min-w-0">
-                      <p className="text-lg font-black text-zinc-800 leading-none mb-1.5 truncate">{r.name}</p>
-                      <p className="text-[10px] font-bold text-zinc-400 italic leading-snug line-clamp-2 pr-2">「{r.description}」</p>
+            <div className="grid gap-2.5 w-full max-w-sm px-1 overflow-y-auto max-h-[72vh] custom-scrollbar">
+              {REWARDS.map(r => {
+                const isUnlocked = user.unlockedRewards.includes(r.id);
+                const isSecret = (r as any).secret && !isUnlocked;
+                
+                return (
+                  <div key={r.id} className="bg-white p-3.5 rounded-2xl border-2 border-zinc-100 flex items-center justify-between shadow-sm">
+                    <div className="flex items-center gap-3 flex-1 min-w-0">
+                      <div className="text-3xl flex-shrink-0">{isSecret ? '🔒' : r.emoji}</div>
+                      <div className="text-left min-w-0">
+                        <p className={`text-sm font-black text-zinc-800 leading-none mb-1 truncate ${isSecret ? 'blur-sm select-none' : ''}`}>
+                          {isSecret ? '??????????' : r.name}
+                        </p>
+                        <p className={`text-[8px] font-bold text-zinc-400 italic line-clamp-2 leading-tight ${isSecret ? 'blur-[1px] select-none' : ''}`}>
+                          {isSecret ? 'まだ秘密の強力なアイテム。ポイントを貯めて解放しよう。' : r.description}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="ml-2 flex-shrink-0">
+                      {isUnlocked ? (
+                        user.equippedRewardId === r.id ? 
+                          <span className="text-zinc-300 font-black text-[8px] uppercase">EQUIP</span> : 
+                          <button onClick={() => saveUserData({...user, equippedRewardId: r.id})} className="bg-zinc-100 px-3 py-1.5 rounded-lg font-black text-[8px]">装備</button>
+                      ) : (
+                        <button 
+                          onClick={() => { if (user.points >= r.cost) saveUserData({...user, points: user.points - r.cost, unlockedRewards: [...user.unlockedRewards, r.id], equippedRewardId: r.id}); }} 
+                          className="bg-zinc-800 text-white px-3 py-1.5 rounded-lg font-black text-[8px]"
+                        >
+                          {r.cost}P
+                        </button>
+                      )}
                     </div>
                   </div>
-                  <div className="ml-2 flex-shrink-0">
-                    {user.unlockedRewards.includes(r.id) ? (user.equippedRewardId === r.id ? <span className="text-zinc-300 font-black text-[10px] uppercase">Equipped</span> : <button onClick={() => saveUserData({...user, equippedRewardId: r.id})} className="bg-zinc-100 px-4 py-2.5 rounded-xl font-black text-[10px]">装備</button>) : <button onClick={() => { if (user.points >= r.cost) saveUserData({...user, points: user.points - r.cost, unlockedRewards: [...user.unlockedRewards, r.id], equippedRewardId: r.id}); }} className="bg-zinc-800 text-white px-4 py-2.5 rounded-xl font-black text-[10px]">{r.cost}P</button>}
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         );
       case 'REVIEW':
-        const last = testHistory[0];
         return (
-          <div className="p-6 pt-12 space-y-12 page-enter pb-32 flex flex-col items-center text-center">
-            <div className="text-9xl animate-pulse">{last?.score === 10 ? '🈠' : '📔'}</div>
-            <div className="bg-zinc-800 p-10 rounded-[3rem] shadow-2xl w-full max-w-[340px]">
-               <p className="text-6xl font-black text-white mb-2">{last?.score}<span className="text-2xl text-zinc-600">/10</span></p>
-               <p className="font-black text-red-500 text-xl italic leading-tight mt-6 underline decoration-white decoration-2 underline-offset-4">「{last?.score === 10 ? '完璧だ。油断せず次のステージへ！' : '1点の重みを噛み締めろ。もう一度だ。'}」</p>
-            </div>
-            <div className="space-y-4 w-full max-w-sm">
-              <h3 className="text-xl font-black text-zinc-800 italic uppercase tracking-widest">Recent Performance</h3>
-              {testHistory.length === 0 ? <p className="text-zinc-300 italic">履歴がありません</p> : 
-                testHistory.map((h, i) => (
-                <div key={i} className="bg-white p-6 rounded-3xl flex justify-between items-center border-l-[12px] border-zinc-800 shadow-md">
-                  <div className="text-left min-w-0 flex-1 pr-2">
-                    <span className="text-[10px] font-black text-zinc-300 uppercase tracking-widest truncate block">{h.category}</span>
-                    <p className="text-lg font-black text-zinc-800">{h.date}</p>
-                  </div>
-                  <p className="text-4xl font-black text-zinc-800 flex-shrink-0">{h.score}<span className="text-sm text-zinc-300">/10</span></p>
+          <div className="p-4 pt-6 space-y-4 page-enter pb-32 flex flex-col items-center overflow-y-auto max-h-[calc(100vh-60px)] custom-scrollbar">
+            <h2 className="text-xl font-black text-zinc-800 italic uppercase tracking-tight">Analysis</h2>
+            
+            <div className="w-full max-w-sm space-y-3.5 px-2">
+              <div className="grid grid-cols-2 gap-3">
+                 <div className="bg-zinc-800 text-white p-3.5 rounded-2xl text-center shadow-lg">
+                    <p className="text-[7px] font-black opacity-40 uppercase tracking-widest">Total Pts</p>
+                    <p className="text-lg font-black italic">{user.totalPoints}P</p>
+                 </div>
+                 <div className="bg-white border-2 border-zinc-100 p-3.5 rounded-2xl text-center shadow-sm">
+                    <p className="text-[7px] font-black text-zinc-400 uppercase tracking-widest">Mastered</p>
+                    <p className="text-lg font-black italic text-zinc-800">{masterCount}</p>
+                 </div>
+              </div>
+
+              <div className="bg-white border-2 border-zinc-100 p-4 rounded-2xl shadow-sm">
+                <h3 className="font-black text-zinc-800 text-[10px] mb-2 uppercase tracking-wider">📅 入試日の設定</h3>
+                <input 
+                  type="date" 
+                  className="w-full bg-zinc-50 border border-zinc-200 p-2.5 rounded-xl font-black text-[10px] outline-none focus:border-red-500"
+                  value={user.examDate || ""}
+                  onChange={(e) => saveUserData({...user, examDate: e.target.value})}
+                />
+              </div>
+
+              <div className="bg-white border-2 border-zinc-100 p-4 rounded-2xl shadow-sm">
+                <h3 className="font-black text-zinc-800 text-[10px] mb-3 uppercase tracking-wider">🎵 サウンド設定</h3>
+                <div className="flex items-center justify-between">
+                   <span className="text-[8px] font-black text-zinc-400 uppercase tracking-widest">BGM ON/OFF</span>
+                   <button onClick={() => { initAudio(); toggleBgm(); }} className={`px-4 py-1.5 rounded-full font-black text-[9px] transition-all ${isBgmPlaying ? 'bg-red-600 text-white shadow-md' : 'bg-zinc-100 text-zinc-400'}`}>
+                      {isBgmPlaying ? 'ON' : 'OFF'}
+                   </button>
                 </div>
-              ))}
+              </div>
+
+              <div className="bg-red-50 p-4 rounded-2xl border-2 border-red-100 shadow-inner">
+                 <div className="flex justify-between items-center mb-2">
+                    <h3 className="font-black text-red-600 text-[10px] flex items-center gap-2 uppercase tracking-wider">
+                      <span className="text-lg">⚠️</span> 克服リスト
+                    </h3>
+                    <span className="text-[8px] bg-red-600 text-white px-2 py-0.5 rounded-full font-black">
+                      {weakWords.length}
+                    </span>
+                 </div>
+                 {weakWords.length > 0 ? (
+                   <>
+                     <div className="space-y-1 mb-3 max-h-24 overflow-y-auto custom-scrollbar pr-1">
+                        {weakWords.slice(0, 5).map(w => (
+                          <div key={w.id} className="bg-white/90 p-2 rounded-lg flex justify-between items-center text-[9px] font-bold border border-red-50">
+                             <span className="text-zinc-800 truncate pr-2">{w.word}</span>
+                             <div className="flex items-center gap-2">
+                               <MasteryStars level={user.mastery[w.id] || 0} />
+                               <button onClick={() => handleSpeak(w.word)} className="text-sm">🔊</button>
+                             </div>
+                          </div>
+                        ))}
+                     </div>
+                     <button onClick={() => startQuiz('EN_TO_JP', weakWords)} className="w-full bg-red-600 text-white py-3 rounded-xl font-black text-[9px] shadow-lg active:scale-95 transition-all">
+                       集中特訓を開始
+                     </button>
+                   </>
+                 ) : (
+                   <p className="text-center py-2 text-[9px] font-black text-red-300 uppercase tracking-tighter">Perfect Mastery!</p>
+                 )}
+              </div>
             </div>
           </div>
         );
@@ -458,13 +587,26 @@ const App: React.FC = () => {
   return (
     <div className="min-h-screen relative bg-[#fdfbf7] overflow-x-hidden">
       {currentPage !== 'LOGIN' && user && (
-        <header className="px-5 py-5 flex justify-between items-center sticky top-0 z-40 bg-white/95 backdrop-blur-xl border-b-2 border-zinc-100 shadow-md">
-          <div className="flex items-center gap-3 cursor-pointer" onClick={() => navTo('HOME')}>
-            <div className="w-10 h-10 bg-zinc-800 rounded-xl flex items-center justify-center text-xl shadow-lg">🎯</div>
-            <div className="flex flex-col items-start leading-none min-w-0"><h1 className="text-[9px] font-black text-zinc-400 uppercase tracking-[0.2em]">Examinee Status</h1><span className="text-[12px] font-black text-zinc-800 truncate max-w-[120px]">{user.nickname} <span className="text-[8px] text-zinc-400">@{user.city}</span></span></div>
+        <header className="px-5 py-2 flex justify-between items-center sticky top-0 z-40 bg-white/95 backdrop-blur-xl border-b-2 border-zinc-100 shadow-sm h-12">
+          <div className="flex items-center gap-2 cursor-pointer" onClick={() => navTo('HOME')}>
+            <div className="w-7 h-7 bg-zinc-800 rounded-lg flex items-center justify-center text-sm shadow-lg relative">
+              🎯
+              {isBgmPlaying && <div className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-red-500 rounded-full animate-ping"></div>}
+            </div>
+            <div className="flex flex-col items-start leading-none min-w-0">
+              <span className="text-[10px] font-black text-zinc-800 truncate max-w-[90px]">{user.nickname}</span>
+            </div>
           </div>
-          <div className="bg-red-50 px-4 py-2 rounded-full border-2 border-red-100 font-black text-[10px] text-red-600 shadow-inner">
-             {user.points} PT
+          <div className="flex items-center gap-2">
+            <button 
+              onClick={() => { initAudio(); toggleBgm(); }} 
+              className={`w-7 h-7 rounded-full flex items-center justify-center text-xs transition-all shadow-sm active:scale-90 ${isBgmPlaying ? 'bg-red-50 text-red-600' : 'bg-zinc-100 text-zinc-300'}`}
+            >
+              {isBgmPlaying ? '🎵' : '🔇'}
+            </button>
+            <div className="bg-red-50 px-2.5 py-1 rounded-full border border-red-100 font-black text-[8px] text-red-600">
+               {user.points}P
+            </div>
           </div>
         </header>
       )}
@@ -472,12 +614,11 @@ const App: React.FC = () => {
       {currentPage !== 'LOGIN' && user && <Navigation current={currentPage} setPage={navTo} />}
       <style>{`
         .page-enter { animation: fadeIn 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
-        @keyframes fadeIn { from { opacity: 0; transform: translateY(15px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
         @keyframes resultPop { 0% { transform: scale(0.5); opacity: 0; } 20% { transform: scale(1.1); opacity: 1; } 80% { transform: scale(1); opacity: 1; } 100% { transform: scale(1.3); opacity: 0; } }
         .animate-result-pop { animation: resultPop 1.3s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
-        .custom-scrollbar::-webkit-scrollbar { width: 4px; }
-        .custom-scrollbar::-webkit-scrollbar-thumb { background: #d4d4d8; border-radius: 10px; }
-        .line-clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+        .custom-scrollbar::-webkit-scrollbar { width: 3px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #e4e4e7; border-radius: 10px; }
       `}</style>
     </div>
   );
