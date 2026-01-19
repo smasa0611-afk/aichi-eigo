@@ -123,11 +123,14 @@ const useSoundSystem = () => {
     } catch (e) {}
   };
 
-  const stopBgm = () => {
+  const stopBgmInternal = () => {
     if (bgmNode.current) {
       try {
-        bgmNode.current.stop();
-      } catch (e) {}
+        bgmNode.current.stop(0); // 即座に停止
+        bgmNode.current.disconnect();
+      } catch (e) {
+        // すでに止まっている場合のエラーを無視
+      }
       bgmNode.current = null;
     }
     setIsBgmPlaying(false);
@@ -135,40 +138,50 @@ const useSoundSystem = () => {
 
   const toggleBgm = async () => {
     const ctx = await initContext();
-    if (isBgmPlaying) {
-      stopBgm();
-    } else {
-      try {
-        const response = await fetch(customBgmPath);
-        if (!response.ok) throw new Error('BGM not found');
-        const arrayBuffer = await response.arrayBuffer();
-        const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
-        const source = ctx.createBufferSource();
-        source.buffer = audioBuffer;
-        source.loop = true;
-        const gain = ctx.createGain();
-        gain.gain.value = 0.3;
-        source.connect(gain);
-        gain.connect(ctx.destination);
-        source.start(0);
-        bgmNode.current = source;
-        setIsBgmPlaying(true);
-      } catch (e) {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(440, ctx.currentTime);
-        gain.gain.value = 0.05;
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start();
-        bgmNode.current = (osc as any);
-        setIsBgmPlaying(true);
-      }
+    
+    // 現在再生中なら、問答無用で止める
+    if (isBgmPlaying || bgmNode.current) {
+      stopBgmInternal();
+      return;
+    }
+
+    // 再生開始
+    try {
+      const response = await fetch(customBgmPath);
+      if (!response.ok) throw new Error('BGM not found');
+      const arrayBuffer = await response.arrayBuffer();
+      const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
+      
+      // 再生直前に念のため既存ノードを掃除（安全策）
+      if (bgmNode.current) stopBgmInternal();
+
+      const source = ctx.createBufferSource();
+      source.buffer = audioBuffer;
+      source.loop = true;
+      const gain = ctx.createGain();
+      gain.gain.value = 0.3;
+      source.connect(gain);
+      gain.connect(ctx.destination);
+      source.start(0);
+      bgmNode.current = source;
+      setIsBgmPlaying(true);
+    } catch (e) {
+      // BGMファイルがない場合のフォールバック
+      if (bgmNode.current) stopBgmInternal();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(440, ctx.currentTime);
+      gain.gain.value = 0.05;
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      bgmNode.current = (osc as any);
+      setIsBgmPlaying(true);
     }
   };
 
-  return { playSE, initContext, isBgmPlaying, toggleBgm, stopBgm };
+  return { playSE, initContext, isBgmPlaying, toggleBgm, stopBgm: stopBgmInternal };
 };
 
 const MasteryStars: React.FC<{ level: number }> = ({ level }) => {
@@ -207,12 +220,10 @@ const App: React.FC = () => {
   const [filterYear, setFilterYear] = useState<string | null>(null);
   const [filterTheme, setFilterTheme] = useState<string | null>(null);
   
-  // 名言用のステートを追加
   const [currentQuote, setCurrentQuote] = useState(ENCOURAGEMENT_QUOTES[0]);
 
   const { playSE, initContext, isBgmPlaying, toggleBgm, stopBgm } = useSoundSystem();
 
-  // ページがHOMEに切り替わるたびに名言をランダム更新
   useEffect(() => {
     if (currentPage === 'HOME') {
       const randomIndex = Math.floor(Math.random() * ENCOURAGEMENT_QUOTES.length);
@@ -630,7 +641,7 @@ const App: React.FC = () => {
                           <div key={w.id} className="bg-white/90 p-2 rounded-lg flex justify-between items-center text-[9px] font-bold border border-red-50">
                              <span className="text-zinc-800 truncate pr-2">{w.word}</span>
                              <div className="flex items-center gap-2">
-                               <MasteryStars level={user.mastery[w.id] || 0} />
+                               <MasteryStars level={user.mastery[user.id] || 0} />
                                <button onClick={() => handleSpeak(w.word)} className="text-sm">🔊</button>
                              </div>
                           </div>
